@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>カード面付けツール</title>
-<meta name="claude:search" content="トレーディングカードの画像をA4用紙に実寸で並べて、印刷用の300dpi PNG画像として保存するツール。サンプルカード（63×88mm・9枚）とオリパ引換券（16枚）の2モード。カードごとにPSA10ロゴを右上に重ねたり、黒縁・白文字のテキストを中央に入れたりできる。面付け、印刷レイアウト、プロキシ印刷に近い作業台。">
+<meta name="claude:search" content="トレーディングカードの画像をA4用紙に実寸で並べて、印刷用の300dpi PNG画像として保存するツール。サンプルカード（63×88mm・9枚）とオリパ引換券（16枚）の2モード。カードごとにPSA10ロゴを右上に重ねたり、黒縁・白文字のテキストを中央に入れたりできる。引換券には連番を大きく入れ、カード画像の縮小・引き換え日・担当者・チェック欄つきの引き換え記録表を画像で作れる。面付け、印刷レイアウト、プロキシ印刷に近い作業台。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
@@ -68,6 +68,11 @@ textarea{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);bor
 .slider{display:grid;grid-template-columns:auto minmax(0,1fr) 4.6em;gap:10px;align-items:center;font-size:.85rem}
 .slider input{width:100%;accent-color:var(--accent)}
 .slider output{font-family:var(--f-mono);font-size:.78rem;color:var(--muted);text-align:right;white-space:nowrap}
+.check{display:flex;align-items:center;gap:8px;font-size:.88rem;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--accent)}
+.field{display:grid;grid-template-columns:5.5em minmax(0,1fr);align-items:center;gap:8px;font-size:.85rem}
+.field input{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);padding:6px 10px}
+.listhead{margin:8px 0 0;font-size:1.1rem;border-top:1px solid var(--line);padding-top:20px}
 .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
 .item{border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:6px;background:var(--surface);min-width:0}
 .thumb{position:relative;aspect-ratio:63/88;max-width:100%;background:#fff}
@@ -135,6 +140,14 @@ textarea{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);bor
         </label>
       </div>
 
+      <div class="textbox" id="ticketBox" hidden>
+        <p class="label" style="margin:0">引換券の番号と記録表</p>
+        <label class="check" for="showNum"><input type="checkbox" id="showNum" checked> 番号を表示（文字の下に大きく）</label>
+        <label class="field" for="startNum">開始番号 <input type="number" id="startNum" min="1" max="99999" value="1" inputmode="numeric"></label>
+        <label class="field" for="listName">記録表の名前 <input type="text" id="listName" placeholder="例：12月 5000円オリパ"></label>
+        <p class="help">番号は並び順に振られます。引き換え記録表は右側のプレビューの一番下にあり、画像で保存できます。</p>
+      </div>
+
       <div>
         <div class="rowh" style="margin-bottom:8px">
           <p class="label" style="margin:0">配置順</p>
@@ -162,6 +175,13 @@ textarea{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);bor
         <span class="status" id="status" role="status"></span>
       </div>
       <div id="pages" class="pages"></div>
+      <div id="listArea" class="pages" hidden>
+        <h2 class="listhead">引き換え記録表</h2>
+        <div class="allbar">
+          <button class="btn primary" id="saveList" type="button">記録表を画像で保存</button>
+        </div>
+        <div id="listPages" class="pages"></div>
+      </div>
     </section>
   </div>
 </div>
@@ -203,7 +223,7 @@ function textOf(it){ return (it.text && it.text.trim()) ? it.text : $("commonTex
 function sizePct(){ return Number($("textSize").value) / 100; }
 
 // 文字：中央・白塗り＋黒縁。幅に収まらなければ縮小
-function drawText(c, text, cx, cy, maxW, sizeMm, P){
+function drawText(c, text, cx, cy, maxW, sizeMm, P, maxBottom){
   const lines = text.split("\n").map(s=>s.trim()).filter(Boolean);
   if(!lines.length) return;
   let size = sizeMm;
@@ -211,7 +231,13 @@ function drawText(c, text, cx, cy, maxW, sizeMm, P){
   set();
   const widest = Math.max(...lines.map(l=>c.measureText(l).width));
   const limit = P(maxW) - P(size*0.24);
-  if(widest > limit){ size *= limit / widest; set(); }
+  if(widest > limit){ size *= limit / widest; }
+  // 下側に番号がある場合は、はみ出さない大きさまで縮める
+  if(maxBottom !== undefined){
+    const half = size*(1.15*lines.length/2 + 0.12), room = maxBottom - cy;
+    if(half > room && room > 0) size *= room / half;
+  }
+  set();
   const lh = size*1.15, total = lh*lines.length;
   c.textAlign = "center"; c.textBaseline = "middle";
   c.lineJoin = "round"; c.miterLimit = 2;
@@ -222,7 +248,11 @@ function drawText(c, text, cx, cy, maxW, sizeMm, P){
 }
 
 // カード1枚を描く（x,yはmm、Pはmm→px）
-function drawCard(c, it, x, y, P){
+function numOn(){ return mode==="ticket" && $("showNum").checked; }
+function startNum(){ const v = parseInt($("startNum").value, 10); return Number.isFinite(v) && v > 0 ? v : 1; }
+function numLabel(index){ const n = startNum() + index; return "No." + String(n).padStart(3, "0"); }
+
+function drawCard(c, it, x, y, P, index){
   const m = MODES[mode];
   c.fillStyle = "#000"; c.fillRect(P(x),P(y),P(m.w),P(m.h));
   const ix = x+BORDER, iy = y+BORDER, iw = m.w-2*BORDER, ih = m.h-2*BORDER;
@@ -236,7 +266,13 @@ function drawCard(c, it, x, y, P){
     const lw = m.w/3, lh = lw*logo.naturalHeight/logo.naturalWidth, inset = m.w*0.025;
     c.drawImage(logo, P(ix+iw-inset-lw), P(iy+inset), P(lw), P(lh));
   }
-  drawText(c, textOf(it), ix+iw/2, iy+ih/2, iw*0.92, m.w*sizePct(), P);
+  let maxBottom;
+  if(numOn()){
+    const ns = m.w*0.2, ny = iy + ih*0.8;
+    drawText(c, numLabel(index), ix+iw/2, ny, iw*0.92, ns, P);
+    maxBottom = ny - ns*0.75;
+  }
+  drawText(c, textOf(it), ix+iw/2, iy+ih/2, iw*0.92, m.w*sizePct(), P, maxBottom);
   c.restore();
 }
 
@@ -251,7 +287,7 @@ function renderPage(page, pxmm, canvas){
     const it = items[page*n+i];
     if(!it) break;
     const col = i % m.cols, row = Math.floor(i / m.cols);
-    drawCard(c, it, ox + col*(m.w+GAP), oy + row*(m.h+GAP), P);
+    drawCard(c, it, ox + col*(m.w+GAP), oy + row*(m.h+GAP), P, page*n+i);
   }
   return canvas;
 }
@@ -259,8 +295,91 @@ function renderPage(page, pxmm, canvas){
 function renderThumb(it, canvas){
   const m = MODES[mode], pxmm = 420 / m.w;
   canvas.width = Math.round(m.w*pxmm); canvas.height = Math.round(m.h*pxmm);
-  drawCard(canvas.getContext("2d"), it, 0, 0, v => v*pxmm);
+  drawCard(canvas.getContext("2d"), it, 0, 0, v => v*pxmm, items.indexOf(it));
 }
+
+// ---- 引き換え記録表（A4縦・1ページ16行・画像つき） ----
+const LIST_ROWS = 16;
+const COLS = [["No.",22],["画像",16],["景品・内容",56],["引き換え日",34],["担当者",32],["チェック",20]];
+function listPageCount(){ return Math.max(1, Math.ceil(items.length / LIST_ROWS)); }
+function today(){ const d = new Date(); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`; }
+function oneLine(s){ return s.split("\n").map(t=>t.trim()).filter(Boolean).join(" "); }
+function fitText(c, s, maxPx){
+  if(c.measureText(s).width <= maxPx) return s;
+  while(s.length && c.measureText(s+"…").width > maxPx) s = s.slice(0,-1);
+  return s+"…";
+}
+function renderListPage(p, pxmm, canvas){
+  const W = Math.round(A4W*pxmm), H = Math.round(A4H*pxmm), P = v => v*pxmm;
+  canvas.width = W; canvas.height = H;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0,0,W,H);
+  c.fillStyle = "#000"; c.textBaseline = "alphabetic"; c.textAlign = "left";
+  const name = $("listName").value.trim() || "オリパ引き換え記録表";
+  c.font = `700 ${P(6.5)}px ${FONT}`;
+  c.fillText(fitText(c, name, P(120)), P(15), P(24));
+  c.font = `500 ${P(3.2)}px ${FONT}`; c.textAlign = "right";
+  c.fillText(`作成日 ${today()}　全${items.length}枚　${p+1}/${listPageCount()}ページ`, P(195), P(24));
+  const x0 = 15, top = 30, hh = 9, rh = 15.5;
+  const start = p*LIST_ROWS, rows = Math.min(LIST_ROWS, items.length - start);
+  c.fillStyle = "#e4e7eb"; c.fillRect(P(x0), P(top), P(180), P(hh));
+  c.fillStyle = "#000"; c.textAlign = "center"; c.textBaseline = "middle";
+  c.font = `700 ${P(3.4)}px ${FONT}`;
+  let x = x0;
+  COLS.forEach(([t,w])=>{ c.fillText(t, P(x+w/2), P(top+hh/2)); x += w; });
+  for(let r=0;r<rows;r++){
+    const it = items[start+r], y = top + hh + r*rh, cy = y + rh/2;
+    c.font = `700 ${P(3.6)}px ${FONT}`; c.textAlign = "center";
+    c.fillText(numLabel(start+r), P(x0+COLS[0][1]/2), P(cy));
+    // 画像（縮小・比率維持）
+    const tw = 9.5, th = 13.3, tx = x0 + COLS[0][1] + (COLS[1][1]-tw)/2, ty = cy - th/2;
+    const img = it.img, sc = Math.min(tw/img.naturalWidth, th/img.naturalHeight);
+    const dw = img.naturalWidth*sc, dh = img.naturalHeight*sc;
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+    c.drawImage(img, P(tx+(tw-dw)/2), P(ty+(th-dh)/2), P(dw), P(dh));
+    c.lineWidth = P(0.25); c.strokeStyle = "#000"; c.strokeRect(P(tx+(tw-dw)/2), P(ty+(th-dh)/2), P(dw), P(dh));
+    const cx2 = x0 + COLS[0][1] + COLS[1][1];
+    c.font = `500 ${P(3.4)}px ${FONT}`; c.textAlign = "left";
+    c.fillText(fitText(c, oneLine(textOf(it)), P(COLS[2][1]-4)), P(cx2+2), P(cy));
+    c.fillStyle = "#9aa1aa"; c.font = `400 ${P(3)}px ${FONT}`; c.textAlign = "center";
+    c.fillText("　　月　　日", P(cx2+COLS[2][1]+COLS[3][1]/2), P(cy));
+    c.fillStyle = "#000";
+    const bx = x0 + 180 - COLS[5][1]/2 - 2.5;
+    c.lineWidth = P(0.35); c.strokeStyle = "#000"; c.strokeRect(P(bx), P(cy-2.5), P(5), P(5));
+  }
+  const bottom = top + hh + rows*rh;
+  c.strokeStyle = "#000"; c.lineWidth = P(0.2);
+  for(let r=0;r<=rows;r++){ c.beginPath(); c.moveTo(P(x0), P(top+hh+r*rh)); c.lineTo(P(x0+180), P(top+hh+r*rh)); c.stroke(); }
+  x = x0;
+  COLS.slice(0,-1).forEach(([,w])=>{ x += w; c.beginPath(); c.moveTo(P(x), P(top)); c.lineTo(P(x), P(bottom)); c.stroke(); });
+  c.lineWidth = P(0.5); c.strokeRect(P(x0), P(top), P(180), P(bottom-top));
+  return canvas;
+}
+function renderListArea(){
+  const area = $("listArea"), on = mode==="ticket" && items.length > 0;
+  area.hidden = !on;
+  const host = $("listPages"); host.innerHTML = "";
+  if(!on) return;
+  const pc = listPageCount();
+  for(let p=0;p<pc;p++){
+    const sec = document.createElement("div");
+    const bar = document.createElement("div"); bar.className = "pagebar";
+    const info = document.createElement("div");
+    const h = document.createElement("h2"); h.textContent = `記録表 ${p+1}ページ目`;
+    const meta = document.createElement("span"); meta.className = "meta";
+    const s = p*LIST_ROWS, e = Math.min(items.length, s+LIST_ROWS);
+    meta.textContent = `${numLabel(s)}〜${numLabel(e-1)}（${e-s}件）`;
+    info.append(h, meta);
+    const b = document.createElement("button"); b.className = "btn"; b.type = "button"; b.textContent = "このページを保存";
+    b.addEventListener("click", ()=>saveListPages([p]));
+    bar.append(info, b);
+    const paper = document.createElement("div"); paper.className = "paper";
+    const cv = document.createElement("canvas"); renderListPage(p, 3.4, cv);
+    paper.appendChild(cv); sec.append(bar, paper); host.appendChild(sec);
+  }
+  $("saveList").textContent = pc>1 ? `記録表 全${pc}ページを画像で保存` : "記録表を画像で保存";
+}
+function listName(){ return ($("listName").value.trim() || "オリパ引き換え記録表").replace(/[\\/:*?"<>|]/g, "_"); }
 
 function pageCount(){ return Math.max(1, Math.ceil(items.length / perPage())); }
 
@@ -270,6 +389,7 @@ function renderSpec(){
   $("modeSample").setAttribute("aria-pressed", mode==="sample");
   $("modeTicket").setAttribute("aria-pressed", mode==="ticket");
   $("textSizeOut").textContent = `約${(m.w*sizePct()).toFixed(1)}mm`;
+  $("ticketBox").hidden = mode !== "ticket";
 }
 
 function renderPages(){
@@ -302,7 +422,9 @@ function renderPages(){
 let raf = 0;
 function schedulePages(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(renderPages); }
 function redrawThumbs(){ items.forEach(it=>{ const cv = document.getElementById(`th-${it.id}`); if(cv) renderThumb(it, cv); }); }
-function renderAll(){ renderSpec(); renderList(); renderPages(); }
+function renderAll(){ renderSpec(); renderList(); renderPages(); renderListArea(); }
+let raf2 = 0;
+function scheduleList(){ cancelAnimationFrame(raf2); raf2 = requestAnimationFrame(renderListArea); }
 
 function renderList(){
   const list = $("list"); list.innerHTML = "";
@@ -322,7 +444,7 @@ function renderList(){
     if(it.example){ const ex = document.createElement("span"); ex.className = "ex"; ex.textContent = "見本"; th.appendChild(ex); }
     const ta = document.createElement("textarea"); ta.rows = 2; ta.id = `tx-${it.id}`;
     ta.placeholder = "文字（任意）"; ta.value = it.text; ta.setAttribute("aria-label", `${idx+1}枚目の文字`);
-    ta.addEventListener("input", ()=>{ it.text = ta.value; renderThumb(it, cv); schedulePages(); });
+    ta.addEventListener("input", ()=>{ it.text = ta.value; renderThumb(it, cv); schedulePages(); scheduleList(); });
     const psa = document.createElement("button"); psa.type = "button"; psa.className = "psa"; psa.id = `psa-${it.id}`;
     psa.setAttribute("aria-pressed", it.psa); psa.textContent = it.psa ? "PSA10 ON" : "PSA10";
     psa.addEventListener("click", ()=>{ it.psa = !it.psa; psa.setAttribute("aria-pressed", it.psa); psa.textContent = it.psa ? "PSA10 ON" : "PSA10"; renderThumb(it, cv); schedulePages(); });
@@ -382,34 +504,52 @@ async function makePng(p){
   return withDpi(b);
 }
 
+// ファイルを保存。続けてよければ true、中止なら false
+async function saveFile(filename, blob, isImage, many){
+  const dl = await dlPromise;
+  if(dl){
+    try{ await dl.save({filename, data: blob}); setStatus(`${filename} を保存しました。`); return true; }
+    catch(e){
+      if(e && e.code==="declined"){ setStatus("保存をキャンセルしました。"); return false; }
+      if(e && e.code==="rate_limited"){ setStatus("保存確認が開いています。閉じてからもう一度押してください。"); return false; }
+      if(isImage) showFallback(blob, filename); else setStatus("この画面ではファイルを保存できません。");
+      return false;
+    }
+  }
+  if(!window.claude){
+    const a = document.createElement("a"), u = URL.createObjectURL(blob);
+    a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(u), 5000);
+    setStatus(`${filename} を保存しました。`);
+    await new Promise(r=>setTimeout(r, 400));
+    return true;
+  }
+  if(!isImage){ setStatus("この画面ではファイルを保存できません。"); return false; }
+  showFallback(blob, filename);
+  if(many) setStatus("このページを保存したら、閉じると次のページが表示されます。");
+  await waitClose();
+  return true;
+}
 async function savePages(pages){
   if(!items.length) return;
   const m = MODES[mode];
-  const dl = await dlPromise;
   for(const p of pages){
     setStatus(`${p+1}ページ目を作成中…`);
     const blob = await makePng(p);
-    const filename = `${m.file}_${p+1}.png`;
-    if(dl){
-      try{ await dl.save({filename, data: blob}); setStatus(`${filename} を保存しました。`); }
-      catch(e){
-        if(e && e.code==="declined"){ setStatus("保存をキャンセルしました。"); return; }
-        if(e && e.code==="rate_limited"){ setStatus("保存確認が開いています。閉じてからもう一度押してください。"); return; }
-        showFallback(blob, filename); return;
-      }
-    } else if(!window.claude){
-      const a = document.createElement("a"), u = URL.createObjectURL(blob);
-      a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(()=>URL.revokeObjectURL(u), 5000);
-      setStatus(`${filename} を保存しました。`);
-      await new Promise(r=>setTimeout(r, 400));
-    } else {
-      showFallback(blob, filename);
-      if(pages.length>1) setStatus("このページを保存したら、閉じると次のページが表示されます。");
-      await waitClose();
-    }
+    if(!await saveFile(`${m.file}_${p+1}.png`, blob, true, pages.length>1)) return;
   }
 }
+async function saveListPages(pages){
+  if(!items.length) return;
+  for(const p of pages){
+    setStatus(`記録表${p+1}ページ目を作成中…`);
+    const cv = document.createElement("canvas");
+    renderListPage(p, PXMM_FULL, cv);
+    const blob = await withDpi(await toBlob(cv)); cv.width = cv.height = 0;
+    if(!await saveFile(`${listName()}_記録表_${p+1}.png`, blob, true, pages.length>1)) return;
+  }
+}
+
 let closeResolver = null;
 function showFallback(blob, name){
   const img = $("fbImg"); if(img.src) URL.revokeObjectURL(img.src);
@@ -443,7 +583,10 @@ async function seed(){
 // イベント
 $("modeSample").addEventListener("click", ()=>{ mode = "sample"; renderAll(); });
 $("modeTicket").addEventListener("click", ()=>{ mode = "ticket"; renderAll(); });
-$("commonText").addEventListener("input", ()=>{ redrawThumbs(); schedulePages(); });
+$("commonText").addEventListener("input", ()=>{ redrawThumbs(); schedulePages(); scheduleList(); });
+["showNum","startNum"].forEach(id=>$(id).addEventListener("input", ()=>{ redrawThumbs(); schedulePages(); scheduleList(); }));
+$("listName").addEventListener("input", scheduleList);
+$("saveList").addEventListener("click", ()=>saveListPages([...Array(listPageCount()).keys()]));
 $("textSize").addEventListener("input", ()=>{ renderSpec(); redrawThumbs(); schedulePages(); });
 const drop = $("drop"), input = $("fileInput");
 drop.addEventListener("click", ()=>input.click());
@@ -457,7 +600,7 @@ $("saveAll").addEventListener("click", ()=>savePages([...Array(pageCount()).keys
 
 logo.onload = ()=>{ redrawThumbs(); schedulePages(); };
 if(document.fonts && document.fonts.load){
-  document.fonts.load(`900 40px "Zen Kaku Gothic New"`).then(()=>{ redrawThumbs(); schedulePages(); }).catch(()=>{});
+  Promise.all([`900 40px "Zen Kaku Gothic New"`,`700 40px "Zen Kaku Gothic New"`,`500 40px "Zen Kaku Gothic New"`].map(f=>document.fonts.load(f))).then(()=>{ redrawThumbs(); schedulePages(); scheduleList(); }).catch(()=>{});
 }
 renderAll();
 seed();
